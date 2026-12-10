@@ -19,26 +19,87 @@ read_vcf_by_chr <- function(vcf_file, chr) {
 
 #' Write VCF data.table to file
 #'
-#' Writes a `data.table` representing VCF rows to a VCF file.
+#' Writes VCF metadata, the column header and records. Files ending in
+#' \code{.gz} use standard gzip compression. For readers that require BGZF
+#' compression, write an uncompressed \code{.vcf} file for downstream use.
 #'
 #' @param df A `data.table` containing VCF rows.
 #' @param file Character scalar, output file path.
+#' @param meta Character vector of VCF metadata lines beginning with
+#'   \code{##}. Supply metadata from the input VCF to keep its definitions
+#'   and annotations. The writer adds file format and GT declarations as needed.
 #'
 #' @return `NULL`, invisibly. The VCF file is written to `file`.
 #'
 #' @examples
-#' vcf_file <- system.file("extdata", "Toy_TrioGenotype.vcf.gz", package = "parati")
-#' vcf_dt <- read_vcf_by_chr(vcf_file, chr = 1)
-#' outfile <- tempfile(fileext = ".vcf")
-#' write_vcf_dt(vcf_dt, outfile)
-#' file.exists(outfile)
+#' vcf_file <- system.file(
+#'     "extdata", "Toy_TrioGenotype.vcf.gz", package = "parati"
+#' )
+#' fam_file <- system.file(
+#'     "extdata", "Toy_FamilyIndexTable.xlsx", package = "parati"
+#' )
+#' fam <- openxlsx::read.xlsx(fam_file)
+#' fam <- fam[fam$FamilyIndex == fam$FamilyIndex[1L], ]
+#' result <- parati_run(vcf_file, fam, chr = 1)
+#' meta <- vcfR::read.vcfR(vcf_file, nrows = 1, verbose = FALSE)@meta
+#' outfile <- tempfile(fileext = ".vcf.gz")
+#' write_vcf_dt(result$vcf_trans, outfile, meta = meta)
+#' colnames(vcfR::read.vcfR(outfile, verbose = FALSE)@gt)
+#' unlink(outfile)
 #'
 #' @export
-write_vcf_dt <- function(df, file) {
-  if (grepl("\\.gz$", file)) {
-    data.table::fwrite(df, file = gzfile(file), sep = "\t", quote = FALSE)
+write_vcf_dt <- function(df, file, meta = character()) {
+  # Assisted-by: OpenAI Codex
+  if (!is.character(file) || length(file) != 1L ||
+      is.na(file) || !nzchar(file)) {
+    stop("`file` must be a single nonempty path.")
+  }
+  if (!is.character(meta) || anyNA(meta) ||
+      any(!startsWith(meta, "##")) || any(grepl("[\r\n]", meta))) {
+    stop("`meta` must be a character vector of single VCF metadata lines.")
+  }
+
+  file <- path.expand(file)
+  compressed <- grepl("\\.gz$", file, ignore.case = TRUE)
+  compression <- if (compressed) "gzip" else "none"
+  header <- names(df)
+  if (!length(header) || !header[1L] %in% c("#CHROM", "CHROM")) {
+    if (length(meta)) {
+      stop("A VCF table must start with a #CHROM or CHROM column.")
+    }
+    data.table::fwrite(
+      df, file = file, sep = "\t", quote = FALSE, compress = compression
+    )
+    return(invisible(NULL))
+  }
+
+  fileformat <- startsWith(meta, "##fileformat=")
+  if (sum(fileformat) > 1L) {
+    stop("VCF metadata must declare at most one file format.")
+  }
+  if (any(fileformat)) {
+    meta <- c(meta[fileformat], meta[!fileformat])
   } else {
-    data.table::fwrite(df, file = file, sep = "\t", quote = FALSE)
+    meta <- c("##fileformat=VCFv4.2", meta)
+  }
+  if ("FORMAT" %in% header && !any(startsWith(meta, "##FORMAT=<ID=GT,"))) {
+    meta <- c(meta, '##FORMAT=<ID=GT,Number=1,Type=String,Description="Genotype">')
+  }
+
+  header[1L] <- "#CHROM"
+  staged <- tempfile("parati-", tmpdir = dirname(file))
+  on.exit(unlink(staged), add = TRUE)
+  con <- if (compressed) gzfile(staged, "wb") else base::file(staged, "wb")
+  tryCatch(
+    writeLines(c(meta, paste(header, collapse = "\t")), con, useBytes = TRUE),
+    finally = close(con)
+  )
+  data.table::fwrite(
+    df, file = staged, sep = "\t", quote = FALSE, na = ".",
+    col.names = FALSE, append = TRUE, compress = compression
+  )
+  if (!file.rename(staged, file)) {
+    stop("Could not move the completed VCF to: ", file)
   }
   invisible(NULL)
 }

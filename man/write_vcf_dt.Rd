@@ -4,24 +4,39 @@
 \alias{write_vcf_dt}
 \title{Write VCF data.table to file}
 \usage{
-write_vcf_dt(df, file)
+write_vcf_dt(df, file, meta = character())
 }
 \arguments{
 \item{df}{A `data.table` containing VCF rows.}
 
 \item{file}{Character scalar, output file path.}
+
+\item{meta}{Character vector of VCF metadata lines beginning with
+\code{##}. Supply metadata from the input VCF to keep its definitions
+and annotations. The writer adds file format and GT declarations as needed.}
 }
 \value{
 `NULL`, invisibly. The VCF file is written to `file`.
 }
 \description{
-Writes a `data.table` representing VCF rows to a VCF file.
+Writes VCF metadata, the column header and records. Files ending in
+\code{.gz} use standard gzip compression. For readers that require BGZF
+compression, write an uncompressed \code{.vcf} file for downstream use.
 }
 \examples{
-vcf_file <- system.file("extdata", "Toy_TrioGenotype.vcf.gz", package = "parati")
-vcf_dt <- read_vcf_by_chr(vcf_file, chr = 1)
-outfile <- tempfile(fileext = ".vcf")
-write_vcf_dt(vcf_dt, outfile)
-file.exists(outfile)
+vcf_file <- system.file(
+    "extdata", "Toy_TrioGenotype.vcf.gz", package = "parati"
+)
+fam_file <- system.file(
+    "extdata", "Toy_FamilyIndexTable.xlsx", package = "parati"
+)
+fam <- openxlsx::read.xlsx(fam_file)
+fam <- fam[fam$FamilyIndex == fam$FamilyIndex[1L], ]
+result <- parati_run(vcf_file, fam, chr = 1)
+meta <- vcfR::read.vcfR(vcf_file, nrows = 1, verbose = FALSE)@meta
+outfile <- tempfile(fileext = ".vcf.gz")
+write_vcf_dt(result$vcf_trans, outfile, meta = meta)
+colnames(vcfR::read.vcfR(outfile, verbose = FALSE)@gt)
+unlink(outfile)
 
 }

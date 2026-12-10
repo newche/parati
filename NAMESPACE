@@ -2,6 +2,7 @@
 
 export(haplotype_infer)
 export(parati_run)
+export(ped_to_family_index)
 export(read_vcf_by_chr)
 export(vcf_dt_to_vcfR)
 export(write_vcf_dt)

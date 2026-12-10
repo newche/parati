@@ -1,3 +1,13 @@
+parati 1.3.1
+------------
+
+* Accept four-column text pedigrees and PLINK `.fam` and `.ped` files in
+  `parati_run()`, and provide `ped_to_family_index()` for explicit conversion.
+* Fix compressed VCF export from `write_vcf_dt()` and support VCF metadata in
+  both plain and compressed files.
+* Update the workflow vignette with a small run on the bundled toy data,
+  executable export examples, and a description of downstream polygenic scoring.
+
 parati 0.99.8 (2026-04-12)
 -------------------------
 * Restored core parental transmission inference behavior in `haplotype_infer()`:

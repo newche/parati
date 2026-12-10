@@ -1,7 +1,7 @@
 Package: parati
 Type: Package
 Title: Parental Allele Transmission Inference for Trio Genotype Data
-Version: 1.1.0
+Version: 1.3.1
 Authors@R: 
     person("Jinyi", "Che", email = "chejinyi777@gmail.com", role = c("aut", "cre"))
 Description:

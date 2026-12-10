@@ -14,10 +14,9 @@ vignette: >
 ## Abstract
 
 PARATI is an R package for inferring parental transmitted and non-transmitted
-alleles in trio genotype data. It fills a gap in current Bioconductor workflows
-for analyzing genetic nurture and transgenerational effects, complementing
-packages such as `VariantAnnotation` by providing SNP-specific transmission
-inference for trio data.
+alleles from existing phased trio genotypes. The maternal and paternal allele
+components can be used in downstream analyses of genetic nurture and
+transgenerational effects.
 
 ## Introduction
 
@@ -40,68 +39,112 @@ BiocManager::install("parati")
 
 ## Load packages and example data
 
-```{r}
+```{r message=FALSE}
 library(parati)
-library(VariantAnnotation)
 
 vcf_file <- system.file("extdata", "Toy_TrioGenotype.vcf.gz", package = "parati")
-fam_file <- system.file("extdata", "Toy_FamilyIndexTable.xlsx", package = "parati")
+ped_file <- system.file("extdata", "Toy_Pedigree.tsv", package = "parati")
+ped_to_family_index(ped_file)
 ```
+
+The simulated VCF contains 3,000 samples from 1,000 trios and 1,974 variant
+records across chromosomes 1–9. Its genotypes use unphased VCF notation and
+include Mendelian inconsistencies. Use the fixture for software examples and
+timing. For local haplotype interpretation, use quality-controlled genotypes
+with phase information.
+
+The tab-delimited `Toy_Pedigree.tsv` lists the same three samples as family 1
+in the original spreadsheet. `parati_run()` converts the pedigree to a
+role-based family index when it reads this file.
 
 ## Run PARATI from a VCF file path
 
-```{r}
-res <- parati_run(
-  vcf = vcf_file,
-  fam = fam_file,
-  chr = 1,
-  hap_length = 500000
-)
+This call runs one family on chromosome 1. `parati_run()` runs synchronously.
+Messages around a call record when it starts and completes, including when
+running chromosome jobs in a batch.
 
+```{r}
+message("Starting chromosome 1")
+elapsed <- system.time(
+  res <- parati_run(vcf = vcf_file, fam = ped_file, chr = 1, hap_length = 500000)
+)
+message("Finished chromosome 1 in ", round(elapsed[["elapsed"]], 1), " seconds")
 names(res)
 ```
+
+To time all 1,000 families, pass the bundled `Toy_FamilyIndexTable.xlsx`
+instead of `ped_file`. The full chromosome 1 example processes 228 SNPs
+across 1,000 trios, for 228,000 trio–SNP combinations. Of these, 26,135
+have three heterozygous genotypes. Reading the input and assembling the output
+add to the runtime. At sites with three heterozygotes, PARATI selects local
+windows and compares the child's haplotypes with the parental haplotypes.
+Runtime depends on input size, trio and SNP counts, frequency of triple
+heterozygotes, and the number of variants compared in each window.
+
+PARATI declares nine direct imports in `DESCRIPTION`. Additional installation
+depends on indirect dependencies and what is already installed in your R
+library.
 
 ## Explore returned results
 
 ```{r}
-head(res$vcf_trans, 3)
-head(res$vcf_nontrans, 3)
-head(res$sim_perc_summary, 3)
+rows <- seq_len(3)
+data.frame(
+  SNP = res$vcf_trans$ID[rows],
+  REF = res$vcf_trans$REF[rows],
+  ALT = res$vcf_trans$ALT[rows],
+  maternal_transmitted = res$vcf_trans$M_transmitted_1[rows],
+  paternal_transmitted = res$vcf_trans$P_transmitted_1[rows],
+  maternal_nontransmitted = res$vcf_nontrans$M_nontransmitted_1[rows],
+  paternal_nontransmitted = res$vcf_nontrans$P_nontransmitted_1[rows]
+)
+```
 
+Each parental output cell represents one inferred allele. `0|.` encodes the
+reference allele (REF), `1|.` encodes the alternate allele (ALT), and `.|.`
+represents missing or unresolved inference. In the first row, `rs1`, the
+father transmitted T (ALT) and retained G (REF). Both maternal components
+carry G.
+
+The diagnostic output for `rs4` shows the format of all eight comparisons
+between the two child haplotypes and the four parental haplotypes. Because
+the fixture uses unphased calls, the similarity values shown here illustrate
+the diagnostic fields.
+
+```{r}
+diagnostic_columns <- c("pair", "nSNP_haplotype", "sim_perc", "status")
+res$sim_perc_summary[
+  res$sim_perc_summary$ID == "rs4", diagnostic_columns, with = FALSE
+]
 ```
 
 ## Export result files
 
-The returned result object can be saved as tabular files or standard VCF files.
+This example writes files to a temporary directory. To keep the files after
+the R session, replace the first two lines with an `out_dir` assignment
+pointing to an existing output directory. The two VCFs use metadata read
+from the input VCF.
 
-```{r eval=FALSE}
-library(vcfR)
+```{r}
+out_dir <- tempfile("parati-")
+dir.create(out_dir)
+meta <- vcfR::read.vcfR(vcf_file, nrows = 1L, verbose = FALSE)@meta
 
-# 1. Save tabular outputs
-data.table::fwrite(res$vcf_trans, "transmitted_chr1.csv.gz")
-data.table::fwrite(res$vcf_nontrans, "nontransmitted_chr1.csv.gz")
-data.table::fwrite(res$sim_perc_summary, "sim_perc_summary_chr1.csv.gz")
-
-# 2. Read original VCF metadata
-orig_vcf <- vcfR::read.vcfR(vcf_file, verbose = FALSE)
-meta_lines <- orig_vcf@meta
-
-# 3. Convert returned data.tables to standard VCF objects
-trans_obj <- vcf_dt_to_vcfR(res$vcf_trans, meta = meta_lines)
-nontrans_obj <- vcf_dt_to_vcfR(res$vcf_nontrans, meta = meta_lines)
-
-# 4. Write standard gzipped VCF files
-write_vcf_obj(trans_obj, "transmitted_chr1.vcf.gz")
-write_vcf_obj(nontrans_obj, "nontransmitted_chr1.vcf.gz")
+write_vcf_dt(
+  res$vcf_trans, file.path(out_dir, "transmitted_chr1.vcf.gz"), meta = meta
+)
+write_vcf_dt(
+  res$vcf_nontrans, file.path(out_dir, "nontransmitted_chr1.vcf.gz"), meta = meta
+)
+data.table::fwrite(
+  res$sim_perc_summary, file.path(out_dir, "matching_chr1.tsv"), sep = "\t"
+)
+saveRDS(res, file.path(out_dir, "parati_results.rds"))
+list.files(out_dir)
 ```
 
-This produces five output files:
-
-- `transmitted_chr1.csv.gz`
-- `nontransmitted_chr1.csv.gz`
-- `sim_perc_summary_chr1.csv.gz`
-- `transmitted_chr1.vcf.gz`
-- `nontransmitted_chr1.vcf.gz`
+Use `readRDS()` to load the entire result back into R, including all three
+tables.
 
 ## Output files and summary columns
 
@@ -182,14 +225,36 @@ In practice, `vcf_trans` and `vcf_nontrans` are the primary final outputs,
 whereas `sim_perc_summary` is intended for interpretation, quality control,
 and tracing the basis of haplotype-based inference.
 
+## Using the allele components in a polygenic score
+
+For a downstream polygenic score (PGS), first match variants and align
+their alleles to effect alleles in an external genome-wide association
+study (GWAS). Count the effect allele separately in each of the four
+components and sum the corresponding GWAS weights across matched SNPs.
+For instance, if T is the effect allele at the matching `rs1` locus, the
+example above carries T in the paternal transmitted component. If the
+effect allele is REF, `0|.` represents a copy of the effect allele.
+Handle `.|.` as missing under a consistent rule across all components.
+The resulting scores can be used as predictors in a downstream outcome model.
+
 ## Integration with Bioconductor VCF workflows
 
-```{r eval=FALSE}
-vcf_obj <- readVcf(vcf_file, genome = "unknown")
+Uncompress the bundled gzip file before using `readVcf()`. Select the
+three samples for this example when reading the VCF.
+
+```{r}
+plain_vcf <- tempfile(fileext = ".vcf")
+R.utils::gunzip(vcf_file, destname = plain_vcf, remove = FALSE)
+trio_samples <- ped_to_family_index(ped_file)[["IndividualID"]]
+vcf_obj <- VariantAnnotation::readVcf(
+  plain_vcf, genome = "unknown",
+  param = VariantAnnotation::ScanVcfParam(samples = trio_samples)
+)
+unlink(plain_vcf)
 
 res_from_vcf <- parati_run(
   vcf = vcf_obj,
-  fam = fam_file,
+  fam = ped_file,
   chr = 1,
   hap_length = 500000
 )
@@ -201,17 +266,26 @@ names(res_from_vcf)
 
 ### 1. Trio genotype VCF
 
-- Standard phased VCF input
-- Autosomal biallelic SNPs are recommended
-- Sample IDs must match `IndividualID` in the family table
+- VCF/VCF.GZ file path or `VariantAnnotation::VCF` object
+- Quality-controlled, phased genotypes for autosomal biallelic SNPs
+- Sample IDs exactly matching the pedigree `IID` or role table `IndividualID`
 
-### 2. Family index table
+### 2. Family information
 
-Columns required:
+For a tab-delimited `.tsv` or `.txt` pedigree, the optional header is
+`FID` (family ID), `IID` (individual ID), `PAT` (father ID), and `MAT`
+(mother ID). Use `0` or an empty field for an unrecorded parent. Each
+individual with both parents recorded defines a trio. Within a family
+with multiple eligible children, PARATI gives each child a separate
+trio index. Standard PLINK `.fam` and `.ped` files are headerless and
+whitespace-delimited. PARATI uses their first four fields for the
+pedigree and reads phased genotypes from the VCF. Use individual IDs that
+identify a single VCF sample across families.
 
-- `FamilyIndex`
-- `IndividualID`
-- `Role`
+The original family index is supported as a `.xlsx` file, `data.frame` or
+`data.table` with `FamilyIndex`, `IndividualID` and `Role` (`M`, `F` or `C`).
+`ped_to_family_index()` returns those columns to help inspect or check a
+pedigree before running inference.
 
 ## Notes
 
