@@ -10,9 +10,12 @@ parati_run(vcf, fam, chr = NULL, hap_length = 5e+05)
 \item{vcf}{Either a character path to a phased VCF/VCF.GZ file, or a
 `VariantAnnotation::VCF` object.}
 
-\item{fam}{Either a character path to a family index table (`.xlsx`) or
-a `data.frame` / `data.table` with columns `FamilyIndex`, `IndividualID`,
-and `Role`.}
+\item{fam}{A family index table (\code{.xlsx} path, \code{data.frame}, or
+\code{data.table}) with columns \code{FamilyIndex}, \code{IndividualID},
+and \code{Role}, or a pedigree file (\code{.tsv}, \code{.txt},
+\code{.fam}, or \code{.ped}) as described in
+\code{\link[=ped_to_family_index]{ped_to_family_index()}}.
+Individual IDs must match VCF sample names.}
 
 \item{chr}{Optional chromosome identifier to subset variants.}
 
@@ -34,7 +37,7 @@ writing files by default.
 }
 \examples{
 vcf_file <- system.file("extdata", "Toy_TrioGenotype.vcf.gz", package = "parati")
-fam_file <- system.file("extdata", "Toy_FamilyIndexTable.xlsx", package = "parati")
+fam_file <- system.file("extdata", "Toy_Pedigree.tsv", package = "parati")
 res <- parati_run(vcf = vcf_file, fam = fam_file, chr = 1)
 names(res)
 

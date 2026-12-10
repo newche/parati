@@ -1,211 +1,94 @@
-```
 # parati
 
-**parati** is an R package for inferring maternal and paternal transmitted and
-non-transmitted alleles from phased trio genotype data.
+> **Development version 1.3.1.** The quick start below uses the text pedigree
+> interface introduced in this version. See [Bioconductor](https://bioconductor.org/packages/parati/)
+> for the stable release.
 
-The package is designed for trio-based SNP-level analyses, including studies of
-genetic nurture and transgenerational effects. It integrates with Bioconductor
-workflows by supporting both VCF file paths and `VariantAnnotation::VCF`
-objects as input.
+**parati** infers maternal and paternal transmitted and non-transmitted
+alleles from phased trio genotypes. It accepts VCF/VCF.GZ paths and
+`VariantAnnotation::VCF` objects, and returns R tables for downstream analysis.
 
----
-
-## Features
-
-- Trio-aware inference of transmitted and non-transmitted parental alleles
-- Support for phased VCF genotype data
-- Input as either:
-  - a VCF/VCF.GZ file path
-  - a `VariantAnnotation::VCF` object
-- Returns R objects for downstream analysis rather than writing files by default
-- Includes toy example data for testing and demonstration
-
----
-
-## Installation
-
-### Bioconductor
+## Install the development version
 
 ```r
 if (!requireNamespace("BiocManager", quietly = TRUE)) {
     install.packages("BiocManager")
 }
-BiocManager::install("parati")
+if (!requireNamespace("remotes", quietly = TRUE)) {
+    install.packages("remotes")
+}
+BiocManager::install("newche/parati", update = FALSE)
 ```
-
-### Development version
-
-```
-# install.packages("remotes")
-remotes::install_github("newche/parati")
-```
-
-------
 
 ## Input data
 
-`parati` requires two inputs:
+Use quality-controlled, phased genotypes for autosomal biallelic SNPs.
+Supply family relationships as a tab-delimited pedigree with columns `FID`
+(family), `IID` (individual), `PAT` (father) and `MAT` (mother), or use a
+standard whitespace-delimited PLINK `.fam` or `.ped` file. `parati_run()`
+uses the pedigree fields from these files and gets genotypes from the VCF.
+Use `0` for unrecorded parents. Each individual identifier must correspond
+to a single VCF sample and match its name exactly.
 
-1. Trio genotype data in VCF format
-2. A family index table describing family membership and roles
+The original role table with `FamilyIndex`, `IndividualID` and `Role`
+(`M`, `F` or `C`) is also accepted as an `.xlsx` file, `data.frame` or
+`data.table`. Run `?ped_to_family_index` to inspect how a pedigree is
+converted into this role table.
 
-------
+## Toy data and quick start
 
-### 1. Trio genotype VCF
+The bundled toy VCF has 3,000 samples from 1,000 simulated trios and
+1,974 variant records on chromosomes 1–9. The VCF has unphased calls and
+Mendelian inconsistencies. Use it to exercise the interface, inspect the
+returned fields, or measure run time. Use phased data for biological
+interpretation of local matching results.
 
-Supported input types:
+This example runs chromosome 1 for one of the existing toy families. The
+bundled `Toy_Pedigree.tsv` represents the same trio as family 1 in
+`Toy_FamilyIndexTable.xlsx`.
 
-- a path to a phased VCF/VCF.GZ file
-- a `VariantAnnotation::VCF` object
-
-Expected content:
-
-- standard VCF fixed columns
-- genotype columns whose sample IDs match the family table
-- autosomal biallelic SNPs are recommended
-
-Sample IDs in the VCF must exactly match the `IndividualID` column of the
- family table.
-
----
-
-#### Example VCF input
-
-Below is a partial example from the simulated testing dataset
-`Toy_TrioGenotype.vcf.gz`:
-
-```text
-#CHROM POS     ID   REF ALT QUAL FILTER INFO FORMAT 1-M  1-P  1-B  2-M  2-P  2-B
-1      100000  rs1  G   T   .    PASS   .    GT     0/0  0/1  0/1  0/0  0/1  0/1
-1      101000  rs2  A   C   .    PASS   .    GT     0/0  0/1  0/0  0/0  0/0  0/0
-1      102000  rs3  A   T   .    PASS   .    GT     0/0  0/0  0/0  1/1  1/1  0/1
-1      103000  rs4  A   G   .    PASS   .    GT     0/1  0/1  0/1  0/1  0/0  ./.
-1      104000  rs5  A   G   .    PASS   .    GT     0/1  0/0  0/1  0/0  0/1  0/0
-1      105000  rs6  T   C   .    PASS   .    GT     0/0  1/1  0/1  1/1  0/1  0/1
-1      106000  rs7  T   C   .    PASS   .    GT     0/0  0/0  0/0  0/1  0/0  0/1
-1      107000  rs8  A   C   .    PASS   .    GT     0/0  0/0  0/0  ./.  0/1  0/1
-...
-```
-
-------
-
-### 2. Family index table
-
-The family table must contain the following columns:
-
-| Column name  | Description                                          |
-| ------------ | ---------------------------------------------------- |
-| FamilyIndex  | Family identifier                                    |
-| IndividualID | Sample identifier matching the VCF sample name       |
-| Role         | Family role: `F` (father), `M` (mother), `C` (child) |
-
-The family input can be provided as:
-
-- a path to an `.xlsx` file
-- a `data.frame`
-- a `data.table`
-
----
-
-#### Example family index
-
-```text
-FamilyIndex  IndividualID  Role
-1            1-M           M
-1            1-P           F
-1            1-B           C
-2            2-M           M
-2            2-P           F
-2            2-B           C
-3            3-M           M
-3            3-P           F
-3            3-B           C
-...
-```
-
----
-
-------
-
-## Example
-
-```
+```r
 library(parati)
 
 vcf_file <- system.file("extdata", "Toy_TrioGenotype.vcf.gz", package = "parati")
-fam_file <- system.file("extdata", "Toy_FamilyIndexTable.xlsx", package = "parati")
-
-res <- parati_run(
-  vcf = vcf_file,
-  fam = fam_file,
-  chr = 1,
-  hap_length = 500000
-)
-
+ped_file <- system.file("extdata", "Toy_Pedigree.tsv", package = "parati")
+res <- parati_run(vcf = vcf_file, fam = ped_file, chr = 1)
 names(res)
-head(res$vcf_trans, 3)
-head(res$vcf_nontrans, 3)
-head(res$sim_perc_summary, 3)
 ```
 
-------
+`vcf_trans` and `vcf_nontrans` contain separate maternal and paternal columns.
+The four inferred components at `rs1` in family 1 illustrate the encoding.
 
-## Integration with Bioconductor workflows
+| REF | ALT | Maternal transmitted | Paternal transmitted | Maternal non-transmitted | Paternal non-transmitted |
+| --- | --- | --- | --- | --- | --- |
+| G | T | `0\|.` | `1\|.` | `0\|.` | `0\|.` |
 
-```
-library(parati)
-library(VariantAnnotation)
+`0|.` and `1|.` encode one inferred reference (REF) or alternate (ALT)
+allele, respectively. `.|.` denotes missing or unresolved inference.
+`sim_perc_summary` records local haplotype comparisons and inference status
+at triple-heterozygous sites.
 
-vcf_file <- system.file("extdata", "Toy_TrioGenotype.vcf.gz", package = "parati")
-fam_file <- system.file("extdata", "Toy_FamilyIndexTable.xlsx", package = "parati")
+To build the vignette when installing from GitHub, add
+`dependencies = TRUE, build_vignettes = TRUE` to the installation call.
+Run `browseVignettes("parati")` in R for the full workflow, including saving
+the two allele tables as VCFs, the diagnostics as TSV, and the full result as an
+RDS file. The vignette also describes how the allele components can be used
+with external GWAS weights.
 
-vcf_obj <- readVcf(vcf_file, genome = "unknown")
+## Runtime and dependencies
 
-res <- parati_run(
-  vcf = vcf_obj,
-  fam = fam_file,
-  chr = 1
-)
-```
+The full chromosome 1 run covers 228 SNPs across 1,000 trios, for 228,000
+trio–SNP combinations. Of these, 26,135 have three heterozygous genotypes.
+Runtime depends on input size, family count, SNP count, the number of triple
+heterozygotes, and the number of markers compared in their local windows.
+`parati_run()` runs synchronously. The vignette shows how to report the start,
+completion and elapsed time of a chromosome run.
 
-------
+The package declares nine direct imports. The number of packages installed
+also depends on indirect dependencies and what is already installed in the
+user's R library.
 
-## Output
+## License and support
 
-`parati_run()` returns a named list containing:
-
-- `vcf_trans`
-- `vcf_nontrans`
-- `sim_perc_summary`
-
-These are returned as R objects for further analysis.
-
-------
-
-## Example data
-
-Toy example data are included in:
-
-```
-inst/extdata/
-```
-
-Files:
-
-- `Toy_TrioGenotype.vcf.gz`
-- `Toy_FamilyIndexTable.xlsx`
-
-------
-
-## License
-
-GPL-3 + file LICENSE
-
-------
-
-## Contact
-
-For questions or issues, please open an issue on GitHub.
-
-https://github.com/newche/parati/issues
+GPL-3 + file LICENSE. For questions or issues, use the [GitHub issue
+tracker](https://github.com/newche/parati/issues).

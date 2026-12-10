@@ -7,9 +7,12 @@
 #'
 #' @param vcf Either a character path to a phased VCF/VCF.GZ file, or a
 #'   `VariantAnnotation::VCF` object.
-#' @param fam Either a character path to a family index table (`.xlsx`) or
-#'   a `data.frame` / `data.table` with columns `FamilyIndex`, `IndividualID`,
-#'   and `Role`.
+#' @param fam A family index table (\code{.xlsx} path, \code{data.frame}, or
+#'   \code{data.table}) with columns \code{FamilyIndex}, \code{IndividualID},
+#'   and \code{Role}, or a pedigree file (\code{.tsv}, \code{.txt},
+#'   \code{.fam}, or \code{.ped}) as described in
+#'   \code{\link[=ped_to_family_index]{ped_to_family_index()}}.
+#'   Individual IDs must match VCF sample names.
 #' @param chr Optional chromosome identifier to subset variants.
 #' @param hap_length Integer, haplotype window length.
 #'
@@ -22,7 +25,7 @@
 #'
 #' @examples
 #' vcf_file <- system.file("extdata", "Toy_TrioGenotype.vcf.gz", package = "parati")
-#' fam_file <- system.file("extdata", "Toy_FamilyIndexTable.xlsx", package = "parati")
+#' fam_file <- system.file("extdata", "Toy_Pedigree.tsv", package = "parati")
 #' res <- parati_run(vcf = vcf_file, fam = fam_file, chr = 1)
 #' names(res)
 #'
@@ -101,7 +104,7 @@ parati_run <- function(vcf, fam, chr = NULL, hap_length = 500000) {
     nontrans_list[[idx]] <- nontrans_dt
 
     tmp_sim <- data.table::copy(res$sim_perc_summary)
-    tmp_sim[["FamilyIndex"]] <- fid
+    tmp_sim[["FamilyIndex"]] <- rep(fid, nrow(tmp_sim))
     sim_list[[idx]] <- tmp_sim
   }
 

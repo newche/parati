@@ -1,0 +1,4 @@
+^parati_bioc(/|$)
+^parati_commit(/|$)
+^parati_bioc\.tar\.gz$
+^parati_commit\.tar$

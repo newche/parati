@@ -5,7 +5,11 @@
   } else if (is.data.frame(fam)) {
     fam_dt <- data.table::as.data.table(fam)
   } else if (is.character(fam) && length(fam) == 1L) {
-    fam_dt <- data.table::as.data.table(openxlsx::read.xlsx(fam))
+    if (tolower(tools::file_ext(fam)) %in% c("tsv", "txt", "fam", "ped")) {
+      fam_dt <- ped_to_family_index(fam)
+    } else {
+      fam_dt <- data.table::as.data.table(openxlsx::read.xlsx(fam))
+    }
   } else {
     stop("`fam` must be a file path, data.frame, or data.table.")
   }
